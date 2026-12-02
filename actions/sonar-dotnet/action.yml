@@ -21,12 +21,6 @@ inputs:
     description: 'Comma-separated sonar.exclusions patterns'
     required: false
     default: '.github/**,tests/Endpoints/**'
-  sonar-token:
-    # Optional so Dependabot pull requests, whose secrets store has no LIS_SONAR_TOKEN, can use this
-    # action; the Sonar steps are skipped for that actor during PR validation. Merged releases are analysed.
-    description: 'SonarCloud token, normally secrets.LIS_SONAR_TOKEN'
-    required: false
-    default: ''
   github-token:
     description: 'Token the scanner uses to read pull request information'
     required: false
@@ -74,11 +68,13 @@ runs:
         mkdir -p ./.sonar/scanner
         dotnet tool update dotnet-sonarscanner --tool-path ./.sonar/scanner
 
+    - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+      id: sonar-auth
+
     - name: Build, test and analyse
       if: ${{ github.actor != 'dependabot[bot]' || github.event.action == 'closed' }}
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }} # Needed to get PR information, if any
-        SONAR_TOKEN: ${{ inputs.sonar-token }}
         PROJECT_KEY: DEFRA_${{ github.event.repository.name }}
         PROJECT_VERSION: ${{ inputs.version }}
         BRANCH: ${{ inputs.branch }}
@@ -95,5 +91,4 @@ runs:
         # Composite steps cannot set timeout-minutes; bound the gate's polling instead.
         pollingTimeoutSec: 300
       env:
-        SONAR_TOKEN: ${{ inputs.sonar-token }}
         SONAR_HOST_URL: https://sonarcloud.io
