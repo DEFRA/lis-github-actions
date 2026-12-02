@@ -70,8 +70,6 @@ runs:
 
     - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
       id: sonar-auth
-      with:
-        export-env: false
 
     - name: Build, test and analyse
       if: ${{ github.actor != 'dependabot[bot]' || github.event.action == 'closed' }}
@@ -81,7 +79,6 @@ runs:
         PROJECT_VERSION: ${{ inputs.version }}
         BRANCH: ${{ inputs.branch }}
         EXCLUSIONS: ${{ inputs.sonar-exclusions }}
-        SONAR_TOKEN: ${{ steps.sonar-auth.outputs.sonar-token }}
       shell: bash
       run: '"$GITHUB_ACTION_PATH/analyse.sh"'
 
@@ -94,5 +91,4 @@ runs:
         # Composite steps cannot set timeout-minutes; bound the gate's polling instead.
         pollingTimeoutSec: 300
       env:
-        SONAR_TOKEN: ${{ inputs.sonar-token }}
         SONAR_HOST_URL: https://sonarcloud.io
