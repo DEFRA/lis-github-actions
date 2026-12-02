@@ -27,12 +27,6 @@ inputs:
       sonar-project.properties, which a value here overrides
     required: false
     default: ''
-  sonar-token:
-    # Optional so Dependabot pull requests, whose secrets store has no LIS_SONAR_TOKEN, can use this
-    # action; the Sonar steps are skipped for that actor during PR validation. Merged releases are analysed.
-    description: 'SonarCloud token, normally secrets.LIS_SONAR_TOKEN'
-    required: false
-    default: ''
   github-token:
     description: 'Token the scanner uses to read pull request information'
     required: false
@@ -92,6 +86,9 @@ runs:
           exit 1
         fi
 
+    - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+      id: auth
+
     # Dependabot pull requests run with the Dependabot secrets store, so LIS_SONAR_TOKEN is
     # unavailable; skip analysis rather than fail, but still analyse the merged release.
     - name: SonarCloud Scan
@@ -104,7 +101,6 @@ runs:
           ${{ inputs.branch != '' && format('-Dsonar.branch.name={0}', inputs.branch) || '' }}
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
-        SONAR_TOKEN: ${{ inputs.sonar-token }}
 
     - name: SonarCloud Quality Gate check
       id: quality_gate
@@ -115,5 +111,4 @@ runs:
         # Composite steps cannot set timeout-minutes; bound the gate's polling instead.
         pollingTimeoutSec: 300
       env:
-        SONAR_TOKEN: ${{ inputs.sonar-token }}
         SONAR_HOST_URL: https://sonarcloud.io
