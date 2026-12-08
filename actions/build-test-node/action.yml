@@ -143,6 +143,11 @@ runs:
           '{commit: $commit, version: $version, run_id: $run_id, run_attempt: $run_attempt}' \
           > artifacts/npm/provenance.json
 
+    - name: Verify packed licence files
+      if: ${{ steps.detect-npm.outputs.has-npm-package == 'true' }}
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/../_common/verify-licence-files.py"
+
     - name: Upload npm package
       id: upload-npm
       if: ${{ steps.detect-npm.outputs.has-npm-package == 'true' }}

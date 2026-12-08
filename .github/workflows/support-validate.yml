@@ -21,5 +21,8 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
+      - name: Test scripts
+        run: python3 -m unittest discover --start-directory tests --pattern 'test_*.py'
+
       - name: Lint workflows with actionlint
         run: docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
