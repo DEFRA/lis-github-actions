@@ -15,8 +15,8 @@ Composite actions run as a step inside the caller's own job, so they need no ext
 | `actions/publish-liquibase` | Checks out the version tag, finds the `database-migrations-<version>` artifact a successful `prerelease.yml` or `release.yml` run validated, applied and packaged for that commit (uploaded by `actions/build-test-dotnet`), checks its metadata matches the tagged commit and version and that `migrations.tgz` matches the recorded SHA-256, and uploads `migrations.tgz` and `migrations.metadata.json` to `s3://<bucket>/<service-name>/<version>/`; stable versions are always published, prereleases only when the migrations differ from `main`; does nothing when the tagged commit has no changelog at `liquibase-changelog`, but fails when it has one and the artifact is missing; outputs `build-run-id`, `has-liquibase`, `published`, `s3-uri` | `version`, `aws-account-id` (pass `secrets.LIS_AWS_ACCOUNT_ID`), `aws-region` (`eu-west-2`), `service-name` (the repository name; also names the `github-<service-name>-build-role` IAM role), `liquibase-changelog` (`changelog/db.changelog.xml`), `bucket` (`cdp-management-database-migrations`), `github-token` (`github.token`) |
 | `actions/publish-npm` | Checks out the version tag, finds the `npm-packages-<version>` artifact a successful `prerelease.yml` or `release.yml` run built for that commit (uploaded by `actions/build-test-node`), verifies its provenance and that the package version matches the tag, publishes the package to npmjs with trusted publishing; outputs `build-run-id`, `dist-tag` | `version`, `dist-tag` (empty for `alpha` on a prerelease, `latest` on a stable version), `github-token` (`github.token`) |
 | `actions/publish-nuget` | Checks out the version tag, finds the `nuget-packages-<version>` artifact a successful `prerelease.yml` or `release.yml` run built for that commit, verifies its provenance, pushes the packages to NuGet.org with trusted publishing; outputs `build-run-id` | `version`, `nuget-username`, `github-token` (`github.token`) |
-| `actions/sonar-dotnet` | Builds and tests with coverage under the SonarScanner for .NET and checks the SonarCloud quality gate; skipped for Dependabot pull request validation; outputs `quality-gate-status` | `version`, `ref` (empty to use the workspace's existing checkout, which needs `fetch-depth: 0`), `branch` (empty for pull request analysis), `sonar-exclusions` (`.github/**,tests/Endpoints/**`), `sonar-token` (pass `secrets.LIS_SONAR_TOKEN`), `github-token` (`github.token`) |
-| `actions/sonar-node` | Runs `npm ci` and the tests with LCOV coverage, checks `coverage/lcov.info` has source records, analyses with the SonarScanner CLI and checks the SonarCloud quality gate; skipped for Dependabot pull request validation; outputs `quality-gate-status`. The calling repository needs a `sonar-project.properties` with the project key and organisation | `version`, `ref` (empty to use the workspace's existing checkout, which needs `fetch-depth: 0`), `branch` (empty for pull request analysis), `test-command` (`npm run test:coverage`), `sonar-exclusions` (empty to use `sonar-project.properties`), `sonar-token` (pass `secrets.LIS_SONAR_TOKEN`), `github-token` (`github.token`) |
+| `actions/sonar-dotnet` | Builds and tests with coverage under the SonarScanner for .NET and checks the SonarCloud quality gate; skipped for Dependabot pull request validation; outputs `quality-gate-status` | `version`, `ref` (empty to use the workspace's existing checkout, which needs `fetch-depth: 0`), `branch` (empty for pull request analysis), `sonar-exclusions` (`.github/**,tests/Endpoints/**`), `github-token` (`github.token`) |
+| `actions/sonar-node` | Runs `npm ci` and the tests with LCOV coverage, checks `coverage/lcov.info` has source records, analyses with the SonarScanner CLI and checks the SonarCloud quality gate; skipped for Dependabot pull request validation; outputs `quality-gate-status`. The calling repository needs a `sonar-project.properties` with the project key and organisation | `version`, `ref` (empty to use the workspace's existing checkout, which needs `fetch-depth: 0`), `branch` (empty for pull request analysis), `test-command` (`npm run test:coverage`), `sonar-exclusions` (empty to use `sonar-project.properties`), `github-token` (`github.token`) |
 | `actions/tag` | Checks out `ref` with the LIS release GitHub App token, tags it with `version` and pushes the tag, so the push triggers the repository's tag workflows | `version`, `ref`, `app-client-id` (pass `vars.LIS_RELEASE_APP_CLIENT_ID`), `app-private-key` (pass `secrets.LIS_RELEASE_APP_PRIVATE_KEY`) |
 
 With `ref` set, `actions/version` checks out that ref with all history and tags, replacing whatever the
@@ -69,6 +69,29 @@ jobs:
       - uses: DEFRA/lis-github-actions/actions/publish-npm@0.10.0
         with:
           version: ${{ github.ref_name }}
+```
+
+The jobs running `actions/sonar-dotnet` and `actions/sonar-node` need `id-token: write`: from 0.12.0 they
+exchange the job's GitHub OIDC token for a short-lived SonarQube Cloud token and no longer accept
+`sonar-token`. The calling repository must be bound to its SonarQube Cloud project, and the SonarQube
+Cloud organisation must have Secretless analysis for GitHub Actions enabled.
+
+```yaml
+jobs:
+  sonar-analysis:
+    needs: get-version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      quality-gate-status: ${{ steps.sonar.outputs.quality-gate-status }}
+    steps:
+      - id: sonar
+        uses: DEFRA/lis-github-actions/actions/sonar-dotnet@0.12.0
+        with:
+          version: ${{ needs.get-version.outputs.version }}
+          ref: ${{ github.event.pull_request.head.sha }}
 ```
 
 ## Workflows
@@ -177,9 +200,11 @@ requests tag the stable `X.Y.Z`.
 `version.cake` accepts `dependabot/**` branches as a patch bump with the `dependabot` story id, so
 Dependabot pull requests pass validation; they are never tagged because the prerelease workflow
 only runs for `feature/**` and `hotfix/**` pushes. SonarCloud analysis is skipped on Dependabot
-pull requests because the Dependabot secrets store has no `LIS_SONAR_TOKEN`: the Sonar workflows
-declare that secret optional (a required secret fails the call itself, before any step can skip)
-and skip the scan and quality gate steps for the `dependabot[bot]` actor. Merge them as a user
+pull requests. The Sonar actions skip the scan and quality gate steps, but still run the OIDC
+authentication step, so the job needs `id-token: write` there too. The reusable Sonar workflows still
+use `LIS_SONAR_TOKEN`, which the Dependabot secrets store does not have: they declare
+that secret optional (a required secret fails the call itself, before any step can skip) and skip
+the scan and quality gate steps for the `dependabot[bot]` actor. Merge them as a user
 rather than with `@dependabot merge`, so the release workflow runs with the real secrets and can
 tag and publish. The `.github/dependabot.yml` in every LIS repository, this one included, is
 managed by `lis-github-monitor`.
